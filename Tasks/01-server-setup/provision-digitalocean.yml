@@ -1,0 +1,77 @@
+- hosts: all
+  become: true
+  tasks:
+    - name: Create non-root user
+      user:
+        name: "{{ user_name }}"
+        groups: wheel
+        shell: /bin/bash
+        state: present
+        create_home: yes
+
+    - name: Set authorized SSH key for user
+      authorized_key:
+        user: "{{ user_name }}"
+        key: "{{ lookup('file', ssh_key_path) }}"
+
+    - name: Disable root SSH login
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^PermitRootLogin'
+        line: 'PermitRootLogin no'
+      notify: Restart SSHD
+
+    - name: Ensure firewalld is running and enabled
+      systemd:
+        name: firewalld
+        state: started
+        enabled: yes
+
+    - name: Open essential ports
+      firewalld:
+        service: "{{ item }}"
+        permanent: true
+        state: enabled
+        immediate: true 
+      loop:
+        - ssh
+        - http
+        - https
+
+    - name: Open port 8080 for Keycloak
+      firewalld:
+        port: 8080/tcp
+        permanent: true
+        state: enabled
+        immediate: true 
+
+    - name: System update
+      dnf:
+        name: '*'
+        state: latest
+
+    - name: Install core packages
+      dnf:
+        name:
+          - epel-release
+          - httpd
+          - php
+          - php-cli
+          - php-mysqlnd
+          - php-gd
+          - php-xml
+          - php-mbstring
+          - php-json
+          - php-fpm
+          - mariadb-server
+          - python3
+          - python3-pip
+          - unzip
+          - wget
+        state: present
+
+  handlers:
+    - name: Restart SSHD
+      systemd:
+        name: sshd
+        state: restarted
